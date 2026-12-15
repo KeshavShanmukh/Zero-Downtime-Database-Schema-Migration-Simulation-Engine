@@ -1,7 +1,10 @@
-"""Tests for schema diff, drift detection, data-loss analysis, rolling compat, and expand-contract."""
+﻿"""Tests for schema diff, drift detection, data-loss analysis, rolling compat, and expand-contract."""
 
 from __future__ import annotations
 
+
+
+import pytest
 from driftguard.core.types import Dialect
 from driftguard.drift import (
     DataLossAnalyzer,
@@ -126,3 +129,42 @@ def test_rolling_compat_and_expand_contract_synthesis() -> None:
     assert "CONCURRENTLY" in sql_out
     assert "CREATE TRIGGER" in sql_out
     assert "Phase 4: CONTRACT" in sql_out
+
+
+@pytest.mark.parametrize("v2_queries", [None, []])
+def test_rolling_compat_requires_n_plus_1_query_coverage(v2_queries: list[str] | None) -> None:
+    catalog = build_catalog_from_sql(
+        "CREATE TABLE accounts (id BIGINT PRIMARY KEY, email VARCHAR(255));",
+        Dialect.POSTGRESQL,
+    )
+
+    report = RollingCompatibilityAnalyzer().analyze(
+        catalog,
+        catalog.clone(),
+        ["SELECT id FROM accounts;"],
+        v2_queries,
+    )
+
+    assert not report.n_plus_1_verified
+    assert not report.n_plus_1_safe
+    assert not report.zero_downtime_deployable
+    assert report.to_dict()["n_plus_1_verified"] is False
+    assert "N+1 Verification Complete: `False`" in report.format_markdown()
+
+
+def test_rolling_compat_marks_n_plus_1_verified_when_queries_are_checked() -> None:
+    catalog = build_catalog_from_sql(
+        "CREATE TABLE accounts (id BIGINT PRIMARY KEY, email VARCHAR(255));",
+        Dialect.POSTGRESQL,
+    )
+
+    report = RollingCompatibilityAnalyzer().analyze(
+        catalog,
+        catalog.clone(),
+        ["SELECT id FROM accounts;"],
+        ["SELECT id, email FROM accounts;"],
+    )
+
+    assert report.n_plus_1_verified
+    assert report.n_plus_1_safe
+    assert report.zero_downtime_deployable

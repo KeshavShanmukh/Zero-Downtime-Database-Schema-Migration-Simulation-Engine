@@ -58,6 +58,7 @@ class RollingCompatReport:
     zero_downtime_deployable: bool
     queries_checked: int
     violations: list[CompatViolation] = field(default_factory=list)
+    n_plus_1_verified: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize RollingCompatReport."""
@@ -66,6 +67,7 @@ class RollingCompatReport:
             "n_plus_1_safe": self.n_plus_1_safe,
             "zero_downtime_deployable": self.zero_downtime_deployable,
             "queries_checked": self.queries_checked,
+            "n_plus_1_verified": self.n_plus_1_verified,
             "violation_count": len(self.violations),
             "violations": [v.to_dict() for v in self.violations],
         }
@@ -78,6 +80,7 @@ class RollingCompatReport:
             f"- N+1 Safe (v2 app vs v1 schema): `{self.n_plus_1_safe}`",
             f"- Zero-Downtime Safe: `{self.zero_downtime_deployable}`",
             f"- Queries Checked: {self.queries_checked}",
+            f"- N+1 Verification Complete: `{self.n_plus_1_verified}`",
             "",
         ]
         for v in self.violations:
@@ -134,7 +137,8 @@ class RollingCompatibilityAnalyzer:
         n_minus_1_safe = not any(
             v.direction == "N_MINUS_1" and v.severity.rank >= Severity.HIGH.rank for v in violations
         )
-        n_plus_1_safe = not any(
+        n_plus_1_verified = bool(v2_queries)
+        n_plus_1_safe = n_plus_1_verified and not any(
             v.direction == "N_PLUS_1" and v.severity.rank >= Severity.HIGH.rank for v in violations
         )
         return RollingCompatReport(
@@ -143,6 +147,7 @@ class RollingCompatibilityAnalyzer:
             zero_downtime_deployable=n_minus_1_safe and n_plus_1_safe,
             queries_checked=total_checked,
             violations=violations,
+            n_plus_1_verified=n_plus_1_verified,
         )
 
     def _check_stmt_against_catalog(
